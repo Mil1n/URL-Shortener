@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="236" viewBox="0 0 1120 236" role="img" aria-labelledby="title description">
+  <title id="title">LinkOS</title>
+  <desc id="description">Короткие ссылки, QR-коды и аналитика на своём сервере</desc>
+  <defs>
+    <linearGradient id="navy">
+      <stop stop-color="#16162f"/>
+      <stop offset=".45" stop-color="#201e50"/>
+      <stop offset="1" stop-color="#352f83"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop stop-color="#715cff" stop-opacity=".85"/>
+      <stop offset="1" stop-color="#715cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ice" x1="0" x2=".8" y1="0" y2="1">
+      <stop stop-color="#f8ffff"/><stop offset=".32" stop-color="#6ce7ef"/>
+      <stop offset=".55" stop-color="#4f98fa"/><stop offset=".8" stop-color="#bffbff"/><stop offset="1" stop-color="#579cfb"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1">
+      <stop stop-color="#fff"/><stop offset=".18" stop-color="#bbb5ff"/><stop offset=".44" stop-color="#514bfb"/>
+      <stop offset=".59" stop-color="#9384ff"/><stop offset=".83" stop-color="#dfe5ff"/><stop offset="1" stop-color="#7776ff"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1120" height="236" rx="24"/></clipPath>
+    <clipPath id="over"><rect x="-80" y="0" width="180" height="160"/></clipPath>
+    <path id="loop" d="M0-78h122a78 78 0 1 1 0 156H0a78 78 0 1 1 0-156Z"/>
+    <path id="star" d="M0-14Q0 0 14 0Q0 0 0 14Q0 0-14 0Q0 0 0-14Z"/>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1120" height="236" fill="url(#navy)"/>
+    <ellipse cx="872" cy="111" rx="380" ry="260" fill="url(#glow)"/>
+    <g fill="none" stroke="#cecfff" stroke-opacity=".28">
+      <circle cx="868" cy="118" r="189"/>
+      <circle cx="868" cy="118" r="166" stroke-dasharray="2 6"/>
+      <ellipse cx="868" cy="118" rx="298" ry="82" transform="rotate(13 868 118)"/>
+    </g>
+    <g fill="#f3f5ff">
+      <use href="#star" transform="translate(720 48) scale(.8)"/>
+      <use href="#star" transform="translate(1004 177)"/>
+      <circle cx="676" cy="146" r="3" fill="#80f2ff"/>
+      <circle cx="1080" cy="87" r="3"/>
+    </g>
+    <!-- The interlocking links are the illustration from the LinkOS sign-in screen. -->
+    <g transform="translate(868 116) scale(.55) rotate(-30)" fill="none" stroke-width="51">
+      <g id="lower" transform="translate(-152 -23)">
+        <use href="#loop" y="14" stroke="#3744ab" stroke-width="54"/>
+        <use href="#loop" stroke="url(#ice)"/>
+        <use href="#loop" stroke="#fff" stroke-width="2" opacity=".8" y="-19"/>
+      </g>
+      <g transform="translate(30 23)">
+        <use href="#loop" y="14" stroke="#392baa" stroke-width="54"/>
+        <use href="#loop" stroke="url(#glass)"/>
+        <use href="#loop" stroke="#fff" stroke-width="2" opacity=".8" y="-19"/>
+      </g>
+      <g clip-path="url(#over)"><use href="#lower"/></g>
+    </g>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <text x="58" y="116" fill="#fff" font-weight="700" font-size="90" letter-spacing="-5">LinkOS</text>
+      <text x="62" y="174" fill="#e1e3ff" font-size="31" letter-spacing="-.5">Короткие ссылки на своём сервере</text>
+    </g>
+  </g>
+</svg>

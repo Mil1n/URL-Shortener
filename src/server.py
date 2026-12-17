@@ -1,7 +1,7 @@
-"""Lightweight modern URL shortener prototype (single-file, SQLite).
+"""Lightweight modern URL shortener prototype (SQLite).
 
 Run:
-    python src/server.py
+    python -m src.server
 
 Optional env:
     SHORTENER_DB_PATH=shortener.db
@@ -24,9 +24,11 @@ import sqlite3
 import string
 import urllib.error
 import urllib.request
+from contextlib import closing
 from http import HTTPStatus
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
 
+from src import dashboard as ui
 from src.analytics import classify_user_agent, country_from_environ, is_bot
 from src.ratelimit import InMemoryRateLimiter
 from src.share import share_svg
@@ -179,14 +181,17 @@ def init_db() -> None:
 
 
 def json_response(start_response, status: HTTPStatus, payload: dict | list):
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    start_response(f"{status.value} {status.phrase}", [("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(body)))])
-    return [body]
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+    return text_response(start_response, status, body, "application/json; charset=utf-8")
 
 
 def text_response(start_response, status: HTTPStatus, payload: str, content_type: str = "text/plain; charset=utf-8"):
     body = payload.encode("utf-8")
-    start_response(f"{status.value} {status.phrase}", [("Content-Type", content_type), ("Content-Length", str(len(body)))])
+    start_response(f"{status.value} {status.phrase}", [
+        ("Content-Type", content_type),
+        ("Content-Length", str(len(body))),
+        ("Cache-Control", "no-store"),
+    ])
     return [body]
 
 
@@ -225,12 +230,15 @@ def api_context(environ) -> dict | None:
     return {"workspace_id": row["workspace_id"], "key_id": row["id"], "scopes": scopes_from_row(row), "legacy": False}
 
 
+def has_scope(context: dict, scope: str) -> bool:
+    return "*" in context["scopes"] or scope in context["scopes"]
+
+
 def require_api_key(environ, scope: str | None = None) -> dict | None:
     context = api_context(environ)
     if not context:
         return None
-    scopes = context["scopes"]
-    if scope and "*" not in scopes and scope not in scopes:
+    if scope and not has_scope(context, scope):
         return None
     return context
 
@@ -239,8 +247,7 @@ def auth_error(environ, scope: str | None = None) -> HTTPStatus:
     context = api_context(environ)
     if not context:
         return HTTPStatus.UNAUTHORIZED
-    scopes = context["scopes"]
-    if scope and "*" not in scopes and scope not in scopes:
+    if scope and not has_scope(context, scope):
         return HTTPStatus.FORBIDDEN
     return HTTPStatus.UNAUTHORIZED
 
@@ -307,6 +314,8 @@ def link_payload(environ, row: sqlite3.Row, conn: sqlite3.Connection | None = No
         "workspace_id": row["workspace_id"],
         "safety_status": row["safety_status"],
     }
+    if "total_clicks" in row.keys():
+        payload["total_clicks"] = row["total_clicks"]
     if destinations:
         payload["destinations"] = destinations
     return payload
@@ -451,30 +460,56 @@ def process_webhook_deliveries(conn: sqlite3.Connection, limit: int = 20) -> dic
         failed += 1 if status == "failed" else 0
     return {"processed": len(rows), "delivered": delivered, "failed": failed}
 
-def dashboard(environ, start_response):
-    if not require_api_key(environ, "links:read"):
+
+def debug_listing(environ, start_response):
+    context = require_api_key(environ, "links:read")
+    if not context:
         return json_response(start_response, auth_error(environ, "links:read"), {"error": "invalid_api_key"})
     conn = db()
-    rows = conn.execute("SELECT slug, destination_url, created_at, is_active, safety_status FROM links ORDER BY id DESC LIMIT 50").fetchall()
+    rows = conn.execute(
+        """SELECT slug, destination_url, created_at, is_active, safety_status FROM links
+           WHERE workspace_id=? ORDER BY id DESC LIMIT 50""", (context["workspace_id"],)
+    ).fetchall()
     conn.close()
     items = "".join(
         f"<tr><td><a href='/{html.escape(row['slug'])}'>{html.escape(row['slug'])}</a></td><td>{html.escape(row['destination_url'])}</td><td>{html.escape(row['created_at'])}</td><td>{'active' if row['is_active'] else 'disabled'}</td><td>{html.escape(row['safety_status'])}</td></tr>"
         for row in rows
     )
-    page = f"""<!doctype html><html><head><meta charset='utf-8'><title>URL Shortener Admin</title><style>body{{font-family:system-ui;margin:2rem}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ddd;padding:.6rem;text-align:left}}</style></head><body><h1>Debug link listing</h1><p>Latest 50 links for quick inspection; this is not a full admin dashboard yet.</p><table><thead><tr><th>Slug</th><th>Destination</th><th>Created</th><th>Status</th><th>Safety</th></tr></thead><tbody>{items}</tbody></table></body></html>"""
+    page = f"""<!doctype html><html><head><meta charset='utf-8'><title>URL Shortener Admin</title><style>body{{font-family:system-ui;margin:2rem}}table{{border-collapse:collapse;width:100%}}td,th{{border-bottom:1px solid #ddd;padding:.6rem;text-align:left}}</style></head><body><h1>Debug link listing</h1><p>Latest 50 links in this workspace.</p><table><thead><tr><th>Slug</th><th>Destination</th><th>Created</th><th>Status</th><th>Safety</th></tr></thead><tbody>{items}</tbody></table></body></html>"""
     return text_response(start_response, HTTPStatus.OK, page, "text/html; charset=utf-8")
 
 
 def app(environ, start_response):
-    init_db()
     method = environ.get("REQUEST_METHOD", "GET")
     path = environ.get("PATH_INFO", "/")
+    if method == "GET":
+        if path in ui.ASSETS:
+            return ui.serve_asset(path, start_response)
+        # Keep the header-authenticated debug listing for existing API clients.
+        if path == "/admin" and not environ.get("HTTP_X_API_KEY") and "text/html" in environ.get("HTTP_ACCEPT", ""):
+            return ui.serve_asset("/", start_response)
+
+    init_db()
     query = parse_qs(environ.get("QUERY_STRING", ""))
 
     if method == "GET" and path == "/health":
         return json_response(start_response, HTTPStatus.OK, {"status": "ok"})
     if method == "GET" and path == "/admin":
-        return dashboard(environ, start_response)
+        return debug_listing(environ, start_response)
+
+    if method == "GET" and path == "/api/overview":
+        context = require_api_key(environ, "links:read")
+        if not context:
+            return json_response(start_response, auth_error(environ, "links:read"), {"error": "invalid_api_key"})
+        days = query.get("days", ["7"])[0]
+        if days not in {"7", "14", "30"}:
+            return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_days"})
+        if rate_limited("overview", client_ip(environ), CREATE_RATE_LIMIT):
+            return json_response(start_response, HTTPStatus.TOO_MANY_REQUESTS, {"error": "rate_limited"})
+        with closing(db()) as conn:
+            data = ui.overview(conn, context["workspace_id"], int(days), include_stats=has_scope(context, "stats:read"))
+        data["can_edit"] = has_scope(context, "links:write")
+        return json_response(start_response, HTTPStatus.OK, data)
 
     if path == "/api/keys" and method in {"GET", "POST"}:
         scope = "keys:write" if method == "POST" else "keys:read"
@@ -570,7 +605,10 @@ def app(environ, start_response):
                 values.append(parse_iso_datetime(query["created_to"][0]))
             sort = "created_at ASC" if query.get("sort", ["desc"])[0] == "created_at" else "id DESC"
             conn = db()
-            sql = f"SELECT * FROM links WHERE {' AND '.join(filters)} ORDER BY {sort} LIMIT ? OFFSET ?"
+            columns = "*"
+            if query.get("include_clicks") == ["true"] and has_scope(context, "stats:read"):
+                columns += ", (SELECT COUNT(*) FROM clicks WHERE link_id = links.id) AS total_clicks"
+            sql = f"SELECT {columns} FROM links WHERE {' AND '.join(filters)} ORDER BY {sort} LIMIT ? OFFSET ?"
             rows = conn.execute(sql, (*values, limit, offset)).fetchall()
             total = conn.execute(f"SELECT COUNT(*) AS c FROM links WHERE {' AND '.join(filters)}", values).fetchone()["c"]
             payload = {"links": [link_payload(environ, row, conn) for row in rows], "pagination": {"limit": limit, "offset": offset, "total": total}}
@@ -697,7 +735,10 @@ def app(environ, start_response):
         conn.close()
         if not row:
             return text_response(start_response, HTTPStatus.NOT_FOUND, "Not found")
-        body = share_svg(public_short_url(environ, slug)).encode("utf-8")
+        try:
+            body = share_svg(public_short_url(environ, slug)).encode("utf-8")
+        except ValueError:
+            return text_response(start_response, HTTPStatus.BAD_REQUEST, "Short URL too long for QR code")
         start_response("200 OK", [("Content-Type", "image/svg+xml; charset=utf-8"), ("Content-Length", str(len(body))), ("Content-Disposition", f'inline; filename="{slug}.svg"')])
         return [body]
 

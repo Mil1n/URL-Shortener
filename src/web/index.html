@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LinkOS — Управление ссылками</title>
+  <link rel="icon" href="/assets/mark.svg">
+  <link rel="stylesheet" href="/assets/dashboard.css">
+  <script src="/assets/dashboard.js" defer></script>
+</head>
+<body>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
+    <symbol id="link" viewBox="0 0 24 24"><path d="m10 13 4-4m-5 0 4-4a4.95 4.95 0 0 1 7 7l-4 4m-1-1-4 4a4.95 4.95 0 0 1-7-7l4-4"/></symbol>
+    <symbol id="qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3v4m7-7v3m-4 4h4v-1M6.5 6.5h.01m11 0h.01m-11 11h.01"/></symbol>
+    <symbol id="key" viewBox="0 0 24 24"><path d="M10 14a6 6 0 1 1 3 2L8 21H3v-4zM16 8h.1"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="4" y="10" width="16" height="11" rx="3"/><path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="logout" viewBox="0 0 24 24"><path d="M11 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6m-2-8h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.7 13.4A9 9 0 0 1 10.6 3.3a9 9 0 1 0 10.1 10.1Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
+    <symbol id="plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5m5 0a8 8 0 1 0-.8 6"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></symbol>
+    <symbol id="click" viewBox="0 0 24 24"><path d="m9 9 12 4-5.7 2.3L13 21zm6.5 6.5L21 21M3 3l2 2m4-3v3M2 9h3m8-3 2-2M6 13l-2 2"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1m0-15a3.5 3.5 0 0 1 0 7m2 3a5 5 0 0 1 4 5"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9a1 1 0 0 0 1 1h1"/></symbol>
+    <symbol id="edit" viewBox="0 0 24 24"><path d="M3 21l1-5L16 4a2.83 2.83 0 0 1 4 4L8 20zm11-15 4 4"/></symbol>
+    <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+    <symbol id="bars" viewBox="0 0 24 24"><path d="M5 20v-7m7 7V4m7 16V9" stroke-width="3"/></symbol>
+    <symbol id="calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18"/></symbol>
+  </svg>
+
+  <main id="login">
+    <section class="signin">
+      <div class="brand"><img src="/assets/mark.svg" alt="">LinkOS</div>
+      <form id="auth">
+        <h1>Вход в панель</h1>
+        <p>Введите API-ключ своей рабочей области.</p>
+        <label for="credential">API-ключ</label>
+        <div class="field"><svg><use href="#key"/></svg>
+          <input id="credential" type="password" required autocomplete="off" placeholder="Введите ключ" autofocus>
+        </div>
+        <p class="error" role="alert"></p>
+        <button class="primary" type="submit">Войти <svg><use href="#arrow"/></svg></button>
+        <p class="hint"><svg><use href="#lock"/></svg>Ключ хранится только до перезагрузки страницы.</p>
+        <details><summary>Где взять ключ?</summary>Для локального запуска используйте значение SHORTENER_API_KEY из настроек сервера. По умолчанию оно указано в README. Для командной работы запросите ключ с правом links:read у администратора.</details>
+        <noscript>Для работы панели включите JavaScript.</noscript>
+      </form>
+    </section>
+    <aside class="art" aria-hidden="true">
+      <svg viewBox="0 0 600 540">
+        <defs>
+          <linearGradient id="glass" x1="0" x2="1" y1="0" y2="1">
+            <stop stop-color="#fff"/><stop offset=".18" stop-color="#bbb5ff"/><stop offset=".44" stop-color="#514bfb"/>
+            <stop offset=".59" stop-color="#9384ff"/><stop offset=".83" stop-color="#dfe5ff"/><stop offset="1" stop-color="#7776ff"/>
+          </linearGradient>
+          <linearGradient id="ice" x1="0" x2=".8" y1="0" y2="1">
+            <stop stop-color="#f8ffff"/><stop offset=".32" stop-color="#6ce7ef"/><stop offset=".55" stop-color="#4f98fa"/>
+            <stop offset=".8" stop-color="#bffbff"/><stop offset="1" stop-color="#579cfb"/>
+          </linearGradient>
+          <path id="loop" d="M0-78h122a78 78 0 1 1 0 156H0a78 78 0 1 1 0-156Z"/>
+          <clipPath id="over"><rect x="-80" y="0" width="180" height="160"/></clipPath>
+        </defs>
+        <g fill="none" stroke="#cecfff" stroke-opacity=".23">
+          <circle cx="300" cy="270" r="230"/><circle cx="300" cy="270" r="197" stroke-dasharray="2 7"/>
+          <ellipse cx="300" cy="270" rx="336" ry="134" transform="rotate(18 300 270)"/>
+        </g>
+        <path fill="#fff" d="M109 73q0 21 21 21-21 0-21 21 0-21-21-21 21 0 21-21M491 372q0 26 26 26-26 0-26 26 0-26-26-26 26 0 26-26"/>
+        <g transform="translate(300 270) rotate(-39)" fill="none" stroke-width="51">
+          <g id="lower" transform="translate(-152 -23)">
+            <use href="#loop" y="14" stroke="#495bce" stroke-width="54"/>
+            <use href="#loop" stroke="url(#ice)"/>
+            <use href="#loop" stroke="#fff" stroke-width="1" opacity=".8" y="-19"/>
+          </g>
+          <g transform="translate(30 23)">
+            <use href="#loop" y="14" stroke="#4132ae" stroke-width="54"/>
+            <use href="#loop" stroke="url(#glass)"/>
+            <use href="#loop" stroke="#fff" stroke-width="1" opacity=".8" y="-19"/>
+          </g>
+          <g clip-path="url(#over)"><use href="#lower"/></g>
+        </g>
+      </svg>
+      <strong>Ссылки под контролем</strong>
+      <span>Короткие адреса, QR-коды и аналитика переходов</span>
+    </aside>
+  </main>
+
+  <div id="app" hidden>
+    <aside class="sidebar">
+      <div class="brand"><img src="/assets/mark.svg" alt="">LinkOS</div>
+      <nav aria-label="Разделы">
+        <button data-page="home" aria-current="page"><svg><use href="#grid"/></svg>Обзор</button>
+        <button data-page="links"><svg><use href="#link"/></svg>Мои ссылки</button>
+        <button data-page="codes"><svg><use href="#qr"/></svg>QR-коды</button>
+      </nav>
+      <div class="preferences">
+        <button id="theme"><svg><use href="#moon"/></svg><span>Тёмная тема</span></button>
+        <button id="exit" aria-label="Выйти"><svg><use href="#logout"/></svg><span>Выйти</span></button>
+      </div>
+      <div class="workspace">
+        <b id="avatar"></b>
+        <div><small>Рабочая область</small><strong id="workspace"></strong></div>
+      </div>
+    </aside>
+    <main class="content">
+      <header>
+        <h1 id="page-title">Обзор</h1>
+        <button id="reload" class="icon" title="Обновить" aria-label="Обновить"><svg><use href="#refresh"/></svg></button>
+        <button class="primary" id="create"><svg><use href="#plus"/></svg>Новая ссылка</button>
+      </header>
+      <div id="notice" role="alert" class="error"></div>
+      <section id="overview" aria-label="Сводка">
+        <div class="metrics">
+          <div class="card"><i class="purple"><svg><use href="#link"/></svg></i><div>Всего ссылок<strong id="total"></strong></div></div>
+          <div class="card"><i class="green"><svg><use href="#check"/></svg></i><div>Активные<strong id="active"></strong></div></div>
+          <div class="card stat" title="Все переходы за выбранный период"><i class="blue"><svg><use href="#click"/></svg></i><div>Переходы<strong id="clicks"></strong></div></div>
+          <div class="card stat" title="Разные сочетания IP и User-Agent за выбранный период"><i class="orange"><svg><use href="#users"/></svg></i><div>Уникальные<strong id="unique"></strong></div></div>
+        </div>
+        <div id="charts">
+          <section class="card trend">
+            <div class="row"><h2>Переходы по дням</h2>
+              <label class="period"><svg><use href="#calendar"/></svg>
+                <select id="days" aria-label="Период для переходов и устройств, UTC">
+                  <option value="7">7 дней</option><option value="14">14 дней</option><option value="30">30 дней</option>
+                </select>
+              </label>
+            </div>
+            <div id="chart" aria-label="Переходы по дням, UTC"></div>
+          </section>
+          <section class="card devices">
+            <h2>Устройства</h2>
+            <div class="breakdown">
+              <svg viewBox="0 0 120 120" aria-hidden="true" id="donut"></svg>
+              <div id="legend"></div>
+            </div>
+          </section>
+        </div>
+      </section>
+      <section id="collection" class="card">
+        <div class="row">
+          <h2 id="list-title">Последние ссылки</h2>
+          <button id="show-all" class="text">Все ссылки <svg><use href="#arrow"/></svg></button>
+          <div id="filters" hidden>
+            <div class="field"><svg><use href="#search"/></svg>
+              <input type="search" id="search-links" placeholder="Поиск по адресу" aria-label="Поиск по адресу">
+            </div>
+            <select id="status" aria-label="Фильтр по состоянию">
+              <option value="">Все ссылки</option><option value="true">Включены</option><option value="false">Отключены</option>
+            </select>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Ссылка</th><th>Статус</th><th id="count-header" title="За всё время">Переходы</th><th>Создана</th><th>Действия</th></tr></thead>
+          <tbody id="items"></tbody>
+        </table>
+        <div id="codes" hidden></div>
+        <div id="empty" hidden><i class="purple"><svg><use href="#link"/></svg></i><h3></h3><p></p></div>
+        <footer id="pagination" hidden>
+          <span></span>
+          <button id="prev" class="icon" aria-label="Назад"><svg><use href="#arrow"/></svg></button>
+          <button id="next" class="icon" aria-label="Далее"><svg><use href="#arrow"/></svg></button>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="editor" aria-labelledby="editor-title">
+    <button class="close icon" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="editor-title"></h2>
+    <form id="link-form">
+      <label for="destination">Длинная ссылка</label>
+      <input id="destination" type="url" required placeholder="https://example.com" autofocus>
+      <small id="variants" hidden>У этой ссылки несколько вариантов A/B. Адрес здесь изменить нельзя.</small>
+      <label for="slug">Короткий адрес</label>
+      <input id="slug" pattern="[a-zA-Z0-9_\-]{3,64}" maxlength="64" placeholder="Создать автоматически">
+      <small id="slug-help">От 3 до 64 латинских букв, цифр, дефисов или знаков _</small>
+      <label for="expiration">Срок действия <span>· местное время</span></label>
+      <input id="expiration" type="datetime-local">
+      <label id="switch"><input type="checkbox" id="enabled"> Ссылка включена</label>
+      <p class="error" role="alert"></p>
+      <button class="primary" type="submit"></button>
+    </form>
+  </dialog>
+  <dialog id="share" aria-labelledby="share-title">
+    <button class="close icon" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="share-title">QR-код</h2>
+    <p id="share-status"></p>
+    <img alt="QR-код для короткой ссылки">
+    <input id="short" aria-label="Короткая ссылка" readonly>
+    <div class="row">
+      <button id="copy-url" class="primary"><svg><use href="#copy"/></svg>Копировать</button>
+      <a class="button" download><svg><use href="#down"/></svg>Скачать SVG</a>
+    </div>
+    <p class="error" role="alert"></p>
+  </dialog>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <button class="close icon" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="detail-title"></h2>
+    <p>Переходы за всё время</p>
+    <div id="numbers"></div>
+    <h3>Источники переходов</h3>
+    <div id="sources"></div>
+  </dialog>
+  <div id="toast" role="status"></div>
+</body>
+</html>

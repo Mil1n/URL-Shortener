@@ -228,6 +228,102 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(delivery["attempts"], 0)
         self.assertIn("click.created", delivery["payload"])
 
+    def test_dashboard_shell_contains_no_workspace_data(self):
+        self.request("POST", "/api/links", {"destination_url": "https://example.com/private"}, self.api_headers())
+        shell = self.request("GET", "/")
+        self.assertTrue(shell["status"].startswith("200"))
+        self.assertIn(b"LinkOS", shell["body"])
+        self.assertNotIn(server.API_KEY.encode(), shell["body"])
+        self.assertNotIn(b"example.com/private", shell["body"])
+        admin = self.request("GET", "/admin", headers={"HTTP_ACCEPT": "text/html"})
+        self.assertEqual(shell["body"], admin["body"])
+        self.assertTrue(self.request("GET", "/admin")["status"].startswith("401"))
+        for asset in ("dashboard.js", "dashboard.css", "mark.svg"):
+            resource = self.request("GET", "/assets/" + asset)
+            self.assertTrue(resource["status"].startswith("200"))
+            self.assertNotIn(server.API_KEY.encode(), resource["body"])
+        self.assertTrue(self.request("GET", "/assets/../server.py")["status"].startswith("404"))
+
+    def test_overview_period_counts_and_devices(self):
+        headers = self.api_headers()
+        for slug in ["first", "second", "paused", "expired"]:
+            payload = {"destination_url": "https://example.com", "slug": slug}
+            if slug == "expired":
+                payload["expires_at"] = "2020-01-01T00:00:00Z"
+            self.request("POST", "/api/links", payload, headers)
+        self.request("DELETE", "/api/links/paused", headers=headers)
+        self.request("GET", "/first", headers={"HTTP_USER_AGENT": "iPhone"})
+        self.request("GET", "/second", headers={"HTTP_USER_AGENT": "iPhone"})
+        self.request("GET", "/first", headers={"HTTP_USER_AGENT": "Firefox/80"})
+        conn = server.db()
+        conn.execute("UPDATE clicks SET ts = datetime('now', '-10 days') WHERE device='desktop'")
+        conn.commit()
+        conn.close()
+
+        response = self.request("GET", "/api/overview", headers=headers)
+        self.assertEqual(response["headers"]["Cache-Control"], "no-store")
+        overview = json.loads(response["body"])
+        self.assertTrue(overview["can_edit"])
+        self.assertEqual(overview["total_links"], 4)
+        self.assertEqual(overview["active_links"], 2)
+        stats = overview["stats"]
+        self.assertEqual(stats["total_clicks"], 2)
+        self.assertEqual(stats["unique_clicks"], 1)
+        self.assertEqual(stats["devices"], {"mobile": 2})
+        self.assertEqual([d["clicks"] for d in stats["clicks_by_day"]], [0] * 6 + [2])
+        month = json.loads(self.request("GET", "/api/overview?days=30", headers=headers)["body"])
+        self.assertEqual(month["stats"]["total_clicks"], 3)
+        self.assertEqual(len(month["stats"]["clicks_by_day"]), 30)
+        listed = json.loads(self.request("GET", "/api/links?include_clicks=true", headers=headers)["body"])
+        counts = {link["slug"]: link["total_clicks"] for link in listed["links"]}
+        self.assertEqual(counts, {"first": 2, "second": 1, "paused": 0, "expired": 0})
+        self.assertTrue(self.request("GET", "/api/overview?days=0", headers=headers)["status"].startswith("400"))
+
+    def test_overview_permissions_and_workspace_isolation(self):
+        self.assertTrue(self.request("GET", "/api/overview")["status"].startswith("401"))
+
+        def scoped_headers(scopes):
+            result = self.request("POST", "/api/keys", {"scopes": scopes}, self.api_headers())
+            return {"HTTP_X_API_KEY": json.loads(result["body"])["api_key"]}
+
+        stats_only = scoped_headers(["stats:read"])
+        self.assertTrue(self.request("GET", "/api/overview", headers=stats_only)["status"].startswith("403"))
+        self.request("POST", "/api/links", {"destination_url": "https://example.com", "slug": "one"}, self.api_headers())
+        self.request("GET", "/one")
+        read = scoped_headers(["links:read"])
+        limited = json.loads(self.request("GET", "/api/overview", headers=read)["body"])
+        self.assertFalse(limited["can_edit"])
+        self.assertNotIn("stats", limited)
+        links = json.loads(self.request("GET", "/api/links?include_clicks=true", headers=read)["body"])
+        self.assertNotIn("total_clicks", links["links"][0])
+
+        other = scoped_headers(["links:read", "stats:read"])
+        conn = server.db()
+        conn.execute("INSERT INTO workspaces VALUES ('other','Other',?)", (server.now_iso(),))
+        conn.execute("UPDATE api_keys SET workspace_id='other' WHERE key_hash=?",
+                     (server.hash_key(other["HTTP_X_API_KEY"]),))
+        conn.commit()
+        conn.close()
+        isolated = json.loads(self.request("GET", "/api/overview", headers=other)["body"])
+        self.assertEqual(isolated["workspace_id"], "other")
+        self.assertEqual(isolated["total_links"], 0)
+        self.assertEqual(isolated["stats"]["total_clicks"], 0)
+        self.assertNotIn(b"example.com", self.request("GET", "/admin", headers=other)["body"])
+
+    def test_qr_uses_public_short_url_and_survives_destination_change(self):
+        server.BASE_URL = "https://go.example.com"
+        path = "/qr/print-me"
+        self.assertTrue(self.request("GET", path)["status"].startswith("404"))
+        self.request("POST", "/api/links", {"destination_url": "https://example.com",
+                                           "slug": "print-me"}, self.api_headers())
+        qr = self.request("GET", path)
+        self.assertEqual(qr["headers"]["Content-Disposition"], 'inline; filename="print-me.svg"')
+        self.assertEqual(qr["body"].decode(), server.share_svg("https://go.example.com/print-me"))
+        self.request("PATCH", "/api/links/print-me", {"destination_url": "https://example.org"}, self.api_headers())
+        self.assertEqual(qr["body"], self.request("GET", path)["body"])
+        server.BASE_URL = "https://other.example.com"
+        self.assertNotEqual(qr["body"], self.request("GET", path)["body"])
+
 
 if __name__ == "__main__":
     unittest.main()
