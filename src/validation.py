@@ -11,7 +11,7 @@ RESERVED_SLUGS = {"api", "health", "admin", "stats", "preview", "qr", "assets", 
 
 
 def validate_slug(slug: str) -> str | None:
-    if not SLUG_RE.match(slug):
+    if not SLUG_RE.fullmatch(slug):
         return "slug_must_match_[A-Za-z0-9_-]{3,64}"
     if slug.lower() in RESERVED_SLUGS:
         return "slug_reserved"
@@ -35,7 +35,16 @@ def safety_status_for_url(url: str) -> str:
 
 
 def validate_destination_url(url: str) -> str | None:
-    parsed = urlparse(url)
+    if not isinstance(url, str) or not url or len(url) > 8192 or any(ord(c) < 33 or ord(c) == 127 for c in url):
+        return "destination_url_invalid_characters"
+    try:
+        parsed = urlparse(url)
+        _ = parsed.port
+        hostname = parsed.hostname
+    except ValueError:
+        return "destination_url_must_be_http_or_https"
+    if not hostname:
+        return "destination_url_must_be_http_or_https"
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return "destination_url_must_be_http_or_https"
     if parsed.username or parsed.password:

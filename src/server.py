@@ -44,6 +44,7 @@ DEFAULT_WORKSPACE_ID = os.getenv("SHORTENER_WORKSPACE_ID", "default")
 WEBHOOK_TIMEOUT_SECONDS = float(os.getenv("SHORTENER_WEBHOOK_TIMEOUT", "2"))
 
 MAX_BODY_BYTES = 1_000_000
+MAX_CSV_ROWS = 1000
 CREATE_RATE_LIMIT = 60
 REDIRECT_RATE_LIMIT = 600
 RATE_LIMIT_WINDOW_SECONDS = 60
@@ -345,7 +346,13 @@ def normalized_destinations(payload: dict, primary_url: str) -> list[dict]:
 
 
 def create_link(environ, start_response, payload: dict, context: dict):
-    destination = add_utm_params((payload.get("destination_url") or "").strip(), payload)
+    for field in ("destination_url", "slug", "expires_at"):
+        if payload.get(field) is not None and not isinstance(payload[field], str):
+            return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_payload"})
+    destination = (payload.get("destination_url") or "").strip()
+    if validate_destination_url(destination):
+        return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": validate_destination_url(destination)})
+    destination = add_utm_params(destination, payload)
     slug = (payload.get("slug") or "").strip() or make_slug()
     expires_raw = (payload.get("expires_at") or "").strip() or None
     url_error = validate_destination_url(destination)
@@ -586,8 +593,14 @@ def app(environ, start_response):
         if rate_limited("api", client_ip(environ), CREATE_RATE_LIMIT):
             return json_response(start_response, HTTPStatus.TOO_MANY_REQUESTS, {"error": "rate_limited"})
         if method == "GET":
-            limit = min(max(int(query.get("limit", ["100"])[0]), 1), 500)
-            offset = max(int(query.get("offset", ["0"])[0]), 0)
+            try:
+                limit = min(max(int(query.get("limit", ["100"])[0]), 1), 500)
+                offset = min(max(int(query.get("offset", ["0"])[0]), 0), 2**31 - 1)
+                for field in ("created_from", "created_to"):
+                    if query.get(field):
+                        parse_iso_datetime(query[field][0])
+            except (ValueError, OverflowError):
+                return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_query"})
             filters = ["workspace_id=?"]
             values: list[object] = [context["workspace_id"]]
             if query.get("q"):
@@ -626,8 +639,12 @@ def app(environ, start_response):
             return json_response(start_response, auth_error(environ, "links:write"), {"error": "invalid_api_key"})
         try:
             size = int(environ.get("CONTENT_LENGTH") or 0)
+            if size < 0 or size > MAX_BODY_BYTES:
+                return json_response(start_response, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "csv_too_large"})
             raw = environ["wsgi.input"].read(size).decode("utf-8")
             rows = list(csv.DictReader(io.StringIO(raw)))
+            if len(rows) > MAX_CSV_ROWS:
+                return json_response(start_response, HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "csv_too_many_rows"})
         except (ValueError, csv.Error, UnicodeDecodeError):
             return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_csv"})
         created = []
@@ -660,6 +677,13 @@ def app(environ, start_response):
             link_id = row["id"]
             filters = ["link_id=?"]
             values: list[object] = [link_id]
+            try:
+                for field in ("date_from", "date_to"):
+                    if query.get(field):
+                        parse_iso_datetime(query[field][0])
+            except (ValueError, OverflowError):
+                conn.close()
+                return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_query"})
             if query.get("date_from"):
                 filters.append("ts>=?")
                 values.append(parse_iso_datetime(query["date_from"][0]))
@@ -692,8 +716,11 @@ def app(environ, start_response):
             updates = []
             values = []
             if "destination_url" in body:
-                destination = add_utm_params(str(body.get("destination_url") or "").strip(), body)
+                destination = str(body.get("destination_url") or "").strip()
                 url_error = validate_destination_url(destination)
+                if not url_error:
+                    destination = add_utm_params(destination, body)
+                    url_error = validate_destination_url(destination)
                 if url_error:
                     conn.close()
                     return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": url_error})
@@ -779,7 +806,7 @@ def app(environ, start_response):
         enqueue_webhook_events(conn, link["workspace_id"], "click.created", {"slug": slug, "destination_url": destination_url, "variant_label": variant_label, "is_bot": bool(bot), "ts": now_iso()})
         conn.commit()
         conn.close()
-        start_response("302 Found", [("Location", destination_url)])
+        start_response("302 Found", [("Location", destination_url), ("Referrer-Policy", "no-referrer"), ("Cache-Control", "no-store")])
         return [b""]
 
     return json_response(start_response, HTTPStatus.NOT_FOUND, {"error": "route_not_found"})

@@ -325,5 +325,15 @@ class ServerTest(unittest.TestCase):
         self.assertNotEqual(qr["body"], self.request("GET", path)["body"])
 
 
+    def test_malformed_queries_are_client_errors(self):
+        for query in ("limit=bad", "offset=bad", "created_from=not-a-date"):
+            request = self.request("GET", "/api/links?" + query, headers=self.api_headers())
+            self.assertTrue(request["status"].startswith("400"))
+
+    def test_malformed_url_is_rejected(self):
+        for url in ("http://[", "https://example.com:invalid", "https://example.com/a b", "https://example.com/a\nb"):
+            result = self.request("POST", "/api/links", {"destination_url": url}, self.api_headers())
+            self.assertTrue(result["status"].startswith("400"), result)
+
 if __name__ == "__main__":
     unittest.main()
