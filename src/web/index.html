@@ -6,6 +6,18 @@
   <title>LinkOS — Управление ссылками</title>
   <link rel="icon" href="/assets/mark.svg">
   <link rel="stylesheet" href="/assets/dashboard.css">
+  <link rel="stylesheet" href="/assets/studio.css">
+  <link rel="stylesheet" href="/assets/studio-organize.css">
+  <link rel="stylesheet" href="/assets/studio-qr.css">
+  <link rel="stylesheet" href="/assets/studio-analytics.css">
+  <link rel="stylesheet" href="/assets/studio-audit.css">
+  <link rel="stylesheet" href="/assets/studio-security.css">
+  <script src="/assets/studio.js" defer></script>
+  <script src="/assets/studio-organize.js" defer></script>
+  <script src="/assets/studio-qr.js" defer></script>
+  <script src="/assets/studio-analytics.js" defer></script>
+  <script src="/assets/studio-audit.js" defer></script>
+  <script src="/assets/studio-security.js" defer></script>
   <script src="/assets/dashboard.js" defer></script>
 </head>
 <body>
@@ -95,6 +107,7 @@
         <button data-page="home" aria-current="page"><svg><use href="#grid"/></svg>Обзор</button>
         <button data-page="links"><svg><use href="#link"/></svg>Мои ссылки</button>
         <button data-page="codes"><svg><use href="#qr"/></svg>QR-коды</button>
+        <button data-page="studio"><svg><use href="#grid"/></svg>Link Studio</button>
       </nav>
       <div class="preferences">
         <button id="personal-pages"><svg><use href="#qr"/></svg><span>Мои визитки</span></button><button id="theme"><svg><use href="#moon"/></svg><span>Тёмная тема</span></button>
@@ -139,6 +152,7 @@
           </section>
         </div>
       </section>
+      <section id="studio-shell" aria-label="Link Studio" hidden></section>
       <section id="collection" class="card">
         <div class="row">
           <h2 id="list-title">Последние ссылки</h2>

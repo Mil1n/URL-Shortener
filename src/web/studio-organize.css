@@ -1,0 +1,20 @@
+.ls-organize{display:grid;gap:14px;min-width:0}
+.ls-org-filters,.ls-org-folderform,.ls-org-edit{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px;align-items:end;min-width:0}
+.ls-org-field{display:grid;gap:5px;margin:0;min-width:0}
+.ls-org-field input,.ls-org-field select,.ls-org-field textarea{width:100%;min-width:0}
+.ls-org-field textarea{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px;resize:vertical}
+.ls-org-folders,.ls-org-links{display:grid;gap:8px;min-width:0}
+.ls-org-folder,.ls-org-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px;min-width:0}
+.ls-org-folder,.ls-org-top,.ls-org-actions,.ls-org-tags{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ls-org-folder,.ls-org-top{justify-content:space-between}
+.ls-org-folder strong,.ls-org-top h3,.ls-org-url,.ls-org-note,.ls-org-tags span{overflow-wrap:anywhere;min-width:0}
+.ls-org-card{display:grid;gap:10px;align-items:start}
+.ls-org-card>button{justify-self:start}
+.ls-org-url{font-size:.87rem}
+.ls-org-note{white-space:pre-wrap;color:var(--text)}
+.ls-org-tags span{background:var(--accent-bg);color:var(--accent);border-radius:999px;padding:4px 10px;font-size:.82rem}
+.ls-org-tags .ls-org-folderlabel{background:var(--bg);color:var(--muted)}
+.ls-org-actions button,.ls-org-folder button{min-height:40px;padding-inline:12px;white-space:normal}
+.ls-org-status{font-size:.9rem;color:var(--accent)}
+.ls-org-edit{border-top:1px solid var(--line);padding-top:12px;grid-template-columns:minmax(0,1fr)}
+@media(max-width:480px){.ls-org-filters,.ls-org-folderform{grid-template-columns:minmax(0,1fr)}.ls-org-folder .ls-org-actions{width:100%}.ls-org-folder button{flex:1 1 auto;padding-inline:7px}}

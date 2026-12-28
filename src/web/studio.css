@@ -1,0 +1,17 @@
+#studio-shell { min-width:0; display:grid; gap:16px; }
+.studio-hero {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:24px;border-radius:20px;background:linear-gradient(125deg,#2c245a,#5c48d8);color:#fff;box-shadow:0 6px 24px #4331b81d}
+.studio-hero h2 {font-size:clamp(23px,3vw,34px);margin:7px 0}
+.studio-hero p {color:#e1dbff;max-width:550px;font-size:14px}
+.studio-kicker {font-size:11px;letter-spacing:.13em;color:#d9d4ff;font-weight:700}
+.studio-chip {font-size:12px;background:#ffffff20;border:1px solid #ffffff50;border-radius:99px;padding:6px 11px;text-align:center;flex:none}
+.studio-navigation {display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.studio-navigation-button {display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:4px;padding:13px 10px;min-width:0;min-height:64px;border:1px solid var(--line);border-radius:11px;background:var(--surface);overflow-wrap:anywhere}
+.studio-navigation-button strong {font-size:13px;color:var(--text)}
+.studio-navigation-button small {font-size:11px;line-height:1.3}
+.studio-navigation-button[aria-pressed=true] {border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);background:var(--accent-bg)}
+.studio-panel {min-width:0;overflow-wrap:anywhere}
+.studio-panel input,.studio-panel select,.studio-panel textarea {max-width:100%;min-width:0}
+.studio-panel textarea {font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:10px;width:100%}
+.studio-panel button {min-height:34px}
+@media(max-width:800px){.studio-navigation{grid-template-columns:repeat(3,minmax(0,1fr))}.studio-hero{padding:18px}.studio-chip{display:none}.studio-navigation-button{padding:9px 8px;min-height:55px}.studio-navigation-button small{font-size:10px}}
+@media(max-width:500px){.sidebar nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.sidebar nav button{min-width:0;flex-direction:column;justify-content:center;gap:1px;padding:3px 1px;height:46px;font-size:11px;line-height:1.15;text-align:center}.studio-navigation-button strong{font-size:12px}.studio-navigation-button{align-items:center;text-align:center}}

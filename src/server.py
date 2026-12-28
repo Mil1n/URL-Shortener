@@ -5,7 +5,7 @@ Run:
 
 Optional env:
     SHORTENER_DB_PATH=shortener.db
-    SHORTENER_API_KEY=dev-secret-key
+    SHORTENER_API_KEY=your-generated-key
     SHORTENER_BASE_URL=http://127.0.0.1:8080
 """
 
@@ -28,7 +28,7 @@ from contextlib import closing
 from http import HTTPStatus
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
 
-from src import dashboard as ui
+from src import dashboard as ui, studio, studio_preview
 from src.pages import validate_page, page_payload, public_html
 from src.analytics import classify_user_agent, country_from_environ, is_bot
 from src.ratelimit import InMemoryRateLimiter
@@ -39,10 +39,23 @@ from wsgiref.simple_server import make_server
 
 
 DB_PATH = os.getenv("SHORTENER_DB_PATH", "shortener.db")
-API_KEY = os.getenv("SHORTENER_API_KEY", "dev-secret-key")
+API_KEY = os.getenv("SHORTENER_API_KEY", "")
+BIND = os.getenv("SHORTENER_BIND", "127.0.0.1")
+TRUST_PROXY = os.getenv("SHORTENER_TRUST_PROXY", "") == "1"
 BASE_URL = os.getenv("SHORTENER_BASE_URL", "").rstrip("/")
 DEFAULT_WORKSPACE_ID = os.getenv("SHORTENER_WORKSPACE_ID", "default")
 WEBHOOK_TIMEOUT_SECONDS = float(os.getenv("SHORTENER_WEBHOOK_TIMEOUT", "2"))
+WEBHOOK_DELIVERY_ENABLED = os.getenv("SHORTENER_ENABLE_WEBHOOK_DELIVERY", "") == "1"
+WEBHOOK_ALLOWLIST = frozenset(
+    value.strip() for value in os.getenv("SHORTENER_WEBHOOK_ALLOWLIST", "").splitlines()
+    if value.strip().startswith("https://") and not validate_destination_url(value.strip())
+)
+
+class _NoWebhookRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+_WEBHOOK_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoWebhookRedirect())
 
 MAX_BODY_BYTES = 1_000_000
 MAX_CSV_ROWS = 1000
@@ -182,7 +195,9 @@ def init_db() -> None:
     }.items():
         for column, definition in additions:
             ensure_column(conn, table, column, definition)
+    studio.init(conn)
     conn.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?,?)", (1, now_iso()))
+    conn.execute("INSERT OR IGNORE INTO schema_migrations(version, applied_at) VALUES(?,?)", (2, now_iso()))
     conn.commit()
     conn.close()
 
@@ -198,6 +213,8 @@ def text_response(start_response, status: HTTPStatus, payload: str, content_type
         ("Content-Type", content_type),
         ("Content-Length", str(len(body))),
         ("Cache-Control", "no-store"),
+        ("X-Content-Type-Options", "nosniff"),
+        ("Referrer-Policy", "no-referrer"),
     ])
     return [body]
 
@@ -221,7 +238,9 @@ def api_context(environ) -> dict | None:
     raw = environ.get("HTTP_X_API_KEY", "")
     if not raw:
         return None
-    if raw == API_KEY:
+    if API_KEY and secrets.compare_digest(raw.encode("utf-8"), API_KEY.encode("utf-8")):
+        if API_KEY == "dev-secret-key" and (environ.get("REMOTE_ADDR") not in {"127.0.0.1", "::1"} or TRUST_PROXY):
+            return None
         return {"workspace_id": DEFAULT_WORKSPACE_ID, "key_id": None, "scopes": {"*"}, "legacy": True}
     conn = db()
     row = conn.execute("SELECT * FROM api_keys WHERE key_hash=? AND revoked_at IS NULL", (hash_key(raw),)).fetchone()
@@ -260,7 +279,7 @@ def auth_error(environ, scope: str | None = None) -> HTTPStatus:
 
 
 def client_ip(environ) -> str:
-    forwarded_for = environ.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip()
+    forwarded_for = environ.get("HTTP_X_FORWARDED_FOR", "").split(",")[0].strip() if TRUST_PROXY else ""
     return forwarded_for or environ.get("REMOTE_ADDR", "0.0.0.0")
 
 
@@ -273,7 +292,7 @@ def parse_json_body(environ) -> dict:
         size = int(environ.get("CONTENT_LENGTH") or 0)
     except ValueError:
         size = 0
-    if size > MAX_BODY_BYTES:
+    if size < 0 or size > MAX_BODY_BYTES:
         raise ValueError("request_body_too_large")
     raw = environ["wsgi.input"].read(size).decode("utf-8") if size else ""
     if not raw:
@@ -385,8 +404,9 @@ def create_link(environ, start_response, payload: dict, context: dict):
                 "INSERT INTO link_destinations(link_id, label, destination_url, weight, created_at) VALUES(?,?,?,?,?)",
                 (link_id, item["label"], item["destination_url"], item["weight"], now_iso()),
             )
-        conn.commit()
         row = conn.execute("SELECT * FROM links WHERE slug=?", (slug,)).fetchone()
+        studio.module_for("audit").record(conn, context, "created", None, row)
+        conn.commit()
     except sqlite3.IntegrityError:
         conn.close()
         return json_response(start_response, HTTPStatus.CONFLICT, {"error": "slug_taken"})
@@ -427,23 +447,33 @@ def enqueue_webhook_events(conn: sqlite3.Connection, workspace_id: str, event: s
     return queued
 
 
-def process_webhook_deliveries(conn: sqlite3.Connection, limit: int = 20) -> dict:
+def process_webhook_deliveries(conn: sqlite3.Connection, workspace_id: str, limit: int = 20) -> dict:
+    if not WEBHOOK_ALLOWLIST:
+        return {"processed": 0, "delivered": 0, "failed": 0, "blocked": 0}
+    placeholders = ",".join("?" for _ in WEBHOOK_ALLOWLIST)
     rows = conn.execute(
-        """
+        f"""
         SELECT d.*, w.url, w.secret
         FROM webhook_deliveries d
         JOIN webhooks w ON w.id=d.webhook_id
-        WHERE d.status IN ('pending','failed')
+        WHERE w.workspace_id=? AND w.is_active=1 AND w.url IN ({placeholders})
+          AND d.status IN ('pending','failed')
           AND (d.next_attempt_at IS NULL OR d.next_attempt_at<=?)
           AND d.attempts < 3
         ORDER BY d.id
         LIMIT ?
         """,
-        (now_iso(), limit),
+        (workspace_id, *sorted(WEBHOOK_ALLOWLIST), now_iso(), limit),
     ).fetchall()
     delivered = 0
     failed = 0
+    blocked = 0
     for row in rows:
+        # Only exact operator-approved HTTPS recipients. Never follow a redirect
+        # or use environment proxy configuration. Unapproved queues stay intact.
+        if row["url"] not in WEBHOOK_ALLOWLIST:
+            blocked += 1
+            continue
         body = row["payload"].encode("utf-8")
         signature = hmac.new(row["secret"].encode("utf-8"), body, hashlib.sha256).hexdigest()
         request = urllib.request.Request(row["url"], data=body, method="POST", headers={"Content-Type": "application/json", "X-Shortener-Signature": signature})
@@ -452,7 +482,7 @@ def process_webhook_deliveries(conn: sqlite3.Connection, limit: int = 20) -> dic
         error = None
         delivered_at = now_iso()
         try:
-            with urllib.request.urlopen(request, timeout=WEBHOOK_TIMEOUT_SECONDS) as response:
+            with _WEBHOOK_OPENER.open(request, timeout=WEBHOOK_TIMEOUT_SECONDS) as response:
                 code = response.status
         except urllib.error.HTTPError as exc:
             status = "failed"
@@ -471,7 +501,7 @@ def process_webhook_deliveries(conn: sqlite3.Connection, limit: int = 20) -> dic
         )
         delivered += 1 if status == "delivered" else 0
         failed += 1 if status == "failed" else 0
-    return {"processed": len(rows), "delivered": delivered, "failed": failed}
+    return {"processed": delivered + failed, "delivered": delivered, "failed": failed, "blocked": blocked}
 
 
 def debug_listing(environ, start_response):
@@ -504,6 +534,51 @@ def app(environ, start_response):
 
     init_db()
     query = parse_qs(environ.get("QUERY_STRING", ""))
+
+    if path.startswith("/api/studio/"):
+        if method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+            return json_response(start_response, HTTPStatus.METHOD_NOT_ALLOWED, {"error": "invalid_method"})
+        context = api_context(environ)
+        if not context:
+            return json_response(start_response, HTTPStatus.UNAUTHORIZED, {"error": "invalid_api_key"})
+        if rate_limited("studio", client_ip(environ), 120):
+            return json_response(start_response, HTTPStatus.TOO_MANY_REQUESTS, {"error": "rate_limited"})
+        try:
+            body = {} if method == "GET" else parse_json_body(environ)
+        except (ValueError, TypeError, UnicodeDecodeError, OverflowError):
+            return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_payload"})
+        config = {
+            "default_key": not API_KEY or API_KEY == "dev-secret-key",
+            "base_url_configured": bool(BASE_URL),
+            "https_configured": BASE_URL.startswith("https://"),
+            "trusted_proxy_configured": TRUST_PROXY,
+            "retention_days": None,
+            "base_url": BASE_URL,
+            "short_url": lambda slug: public_short_url(environ, slug),
+        }
+        try:
+            with closing(db()) as conn:
+                # A revocation racing against a mutation cannot commit with a
+                # stale context. Read data in a consistent transaction too.
+                conn.execute("BEGIN" if method == "GET" else "BEGIN IMMEDIATE")
+                if context["key_id"] is not None:
+                    key = conn.execute("SELECT workspace_id, scopes, expires_at, revoked_at FROM api_keys WHERE id=?", (context["key_id"],)).fetchone()
+                    if not key or key["revoked_at"] or key["workspace_id"] != context["workspace_id"] or is_expired(key["expires_at"]):
+                        conn.rollback()
+                        return json_response(start_response, HTTPStatus.UNAUTHORIZED, {"error": "invalid_api_key"})
+                    context = dict(context, scopes=scopes_from_row(key))
+                status, result = studio.handle(conn, context, method, path[len("/api/studio/"):].split("/"), parse_qs(environ.get("QUERY_STRING", ""), keep_blank_values=True), body, environ, config)
+                if 200 <= int(status) < 300:
+                    conn.commit()
+                else:
+                    conn.rollback()
+            return json_response(start_response, HTTPStatus(status), result)
+        except (ValueError, TypeError, OverflowError, UnicodeError):
+            return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_payload"})
+        except sqlite3.IntegrityError:
+            return json_response(start_response, HTTPStatus.CONFLICT, {"error": "conflict"})
+        except sqlite3.OperationalError:
+            return json_response(start_response, HTTPStatus.SERVICE_UNAVAILABLE, {"error": "database_busy"})
 
     if path == "/api/pages" and method in {"GET", "POST"}:
         scope = "links:read" if method == "GET" else "links:write"
@@ -580,17 +655,23 @@ def app(environ, start_response):
             return json_response(start_response, HTTPStatus.OK, {"api_keys": [dict(row) for row in rows]})
         try:
             body = parse_json_body(environ)
-            expires_at = parse_iso_datetime((body.get("expires_at") or "").strip() or None)
+            expiration = body.get("expires_at")
+            if expiration is not None and not isinstance(expiration, str):
+                raise ValueError("invalid_expires_at")
+            expires_at = parse_iso_datetime((expiration or "").strip() or None)
         except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
             conn.close()
             return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_payload"})
         raw_key = "sk_" + secrets.token_urlsafe(32)
-        requested_scopes = body.get("scopes") or ["links:read", "links:write", "stats:read"]
+        requested_scopes = body.get("scopes", ["links:read", "links:write", "stats:read"])
         allowed_scopes = {"links:read", "links:write", "stats:read", "keys:read", "keys:write", "webhooks:read", "webhooks:write"}
-        if not isinstance(requested_scopes, list) or any(scope not in allowed_scopes for scope in requested_scopes):
+        if not isinstance(requested_scopes, list) or not requested_scopes or len(requested_scopes) > 7 or any(not isinstance(scope, str) or scope not in allowed_scopes for scope in requested_scopes):
             conn.close()
             return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "invalid_scopes"})
-        scopes = ",".join(requested_scopes)
+        if any(not has_scope(context, scope) for scope in requested_scopes):
+            conn.close()
+            return json_response(start_response, HTTPStatus.FORBIDDEN, {"error": "scope_delegation_denied"})
+        scopes = ",".join(dict.fromkeys(requested_scopes))
         conn.execute("INSERT INTO api_keys(workspace_id, name, key_hash, scopes, created_at, expires_at) VALUES(?,?,?,?,?,?)", (context["workspace_id"], str(body.get("name") or "API key"), hash_key(raw_key), scopes, now_iso(), expires_at))
         conn.commit()
         key_id = conn.execute("SELECT last_insert_rowid() AS id").fetchone()["id"]
@@ -601,8 +682,10 @@ def app(environ, start_response):
         context = require_api_key(environ, "webhooks:write")
         if not context:
             return json_response(start_response, auth_error(environ, "webhooks:write"), {"error": "invalid_api_key"})
+        if not WEBHOOK_DELIVERY_ENABLED or not WEBHOOK_ALLOWLIST or not context.get("legacy"):
+            return json_response(start_response, HTTPStatus.FORBIDDEN, {"error":"webhook_delivery_disabled"})
         conn = db()
-        result = process_webhook_deliveries(conn)
+        result = process_webhook_deliveries(conn, context["workspace_id"])
         conn.commit()
         conn.close()
         return json_response(start_response, HTTPStatus.OK, result)
@@ -790,15 +873,22 @@ def app(environ, start_response):
             if not updates:
                 conn.close()
                 return json_response(start_response, HTTPStatus.BAD_REQUEST, {"error": "no_fields_to_update"})
-            values.append(slug)
-            conn.execute(f"UPDATE links SET {', '.join(updates)} WHERE slug=?", values)
+            values.extend([slug, context["workspace_id"]])
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM links WHERE slug=? AND workspace_id=?", (slug, context["workspace_id"])).fetchone()
+            conn.execute(f"UPDATE links SET {', '.join(updates)} WHERE slug=? AND workspace_id=?", values)
+            updated = conn.execute("SELECT * FROM links WHERE slug=? AND workspace_id=?", (slug, context["workspace_id"])).fetchone()
+            studio.module_for("audit").record(conn, context, "disabled" if row["is_active"] and not updated["is_active"] else "updated", row, updated)
             conn.commit()
-            updated = conn.execute("SELECT * FROM links WHERE slug=?", (slug,)).fetchone()
             payload = link_payload(environ, updated, conn)
             conn.close()
             return json_response(start_response, HTTPStatus.OK, payload)
         if len(parts) == 3 and method == "DELETE":
-            conn.execute("UPDATE links SET is_active=0 WHERE slug=?", (slug,))
+            conn.execute("BEGIN IMMEDIATE")
+            row = conn.execute("SELECT * FROM links WHERE slug=? AND workspace_id=?", (slug, context["workspace_id"])).fetchone()
+            conn.execute("UPDATE links SET is_active=0 WHERE slug=? AND workspace_id=?", (slug, context["workspace_id"]))
+            updated = conn.execute("SELECT * FROM links WHERE slug=? AND workspace_id=?", (slug, context["workspace_id"])).fetchone()
+            studio.module_for("audit").record(conn, context, "disabled", row, updated)
             conn.commit()
             conn.close()
             return json_response(start_response, HTTPStatus.OK, {"slug": slug, "is_active": False})
@@ -819,15 +909,19 @@ def app(environ, start_response):
         start_response("200 OK", [("Content-Type", "image/svg+xml; charset=utf-8"), ("Content-Length", str(len(body))), ("Content-Disposition", f'inline; filename="{slug}.svg"')])
         return [body]
 
-    if method == "GET" and path.startswith("/preview/") and path.count("/") == 2:
+    if method == "GET" and path.startswith("/preview/") and (path.count("/") == 2 or (path.count("/") == 3 and path.endswith("/page"))):
         slug = path.split("/")[2]
         conn = db()
         row = conn.execute("SELECT * FROM links WHERE slug=?", (slug,)).fetchone()
         if not row:
             conn.close()
             return text_response(start_response, HTTPStatus.NOT_FOUND, "Not found")
-        payload = link_payload(environ, row, conn)
+        payload = studio_preview.public_preview(link_payload(environ, row, conn))
         conn.close()
+        if path.count("/") == 3:
+            content = studio_preview.page(payload).encode("utf-8")
+            start_response("200 OK", [("Content-Type","text/html; charset=utf-8"),("Content-Length",str(len(content))),("Cache-Control","no-store"),("Referrer-Policy","no-referrer"),("X-Content-Type-Options","nosniff"),("X-Robots-Tag","noindex, nofollow"),("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")])
+            return [content]
         return json_response(start_response, HTTPStatus.OK, payload)
 
     if method == "GET" and path.count("/") == 1 and len(path) > 1:
@@ -865,6 +959,10 @@ def app(environ, start_response):
 if __name__ == "__main__":
     init_db()
     port = int(os.getenv("PORT", "8080"))
-    print(f"URL Shortener started on http://127.0.0.1:{port}")
-    with make_server("0.0.0.0", port, app) as server:
+    if not API_KEY:
+        raise SystemExit("Set SHORTENER_API_KEY before starting LinkOS.")
+    if API_KEY == "dev-secret-key" and (BIND not in {"127.0.0.1", "::1", "localhost"} or TRUST_PROXY):
+        raise SystemExit("Set a non-default SHORTENER_API_KEY for network access.")
+    print(f"URL Shortener started on http://{BIND}:{port}")
+    with make_server(BIND, port, app) as server:
         server.serve_forever()

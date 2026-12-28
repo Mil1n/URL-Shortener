@@ -43,6 +43,19 @@ const errors = {
   destination_url_credentials_not_allowed: "Уберите логин и пароль из адреса.",
   rate_limited: "Слишком много запросов. Повторите через минуту.",
   not_found: "Ссылка не найдена.",
+  folder_limit: "Достигнут лимит папок.",
+  folder_conflict: "Папка с таким названием уже есть.",
+  folder_not_empty: "Сначала перенесите ссылки из папки.",
+  folder_not_found: "Папка недоступна.",
+  duplicate_tags: "Теги должны быть уникальными.",
+  conflict: "Данные изменились. Обновите раздел.",
+  database_busy: "База занята. Повторите запрос позже.",
+  invalid_payload: "Проверьте заполненные поля.",
+  link_inactive_or_expired: "Ссылка отключена или истекла.",
+  variant_link_not_supported: "Для QR Studio нужен один прямой адрес.",
+  invalid_destination: "Адрес не прошёл локальную проверку.",
+  destination_too_long: "Адрес слишком длинный для печатного QR.",
+  audit_review_stale: "Ссылка изменилась. Проверьте адресы ещё раз.",
 };
 
 let apiKey = "";
@@ -198,7 +211,7 @@ async function loadOverview() {
   overview = result;
   $("#workspace").textContent = result.workspace_id;
   $("#avatar").textContent = result.workspace_id[0]?.toUpperCase();
-  $("#create").hidden = !result.can_edit;
+  $("#create").hidden = !result.can_edit || page === "studio";
   $("#total").textContent = format(result.total_links);
   $("#active").textContent = format(result.active_links);
   document.querySelectorAll(".stat, #charts, #count-header").forEach(node => {
@@ -265,6 +278,9 @@ function linkRow(link) {
   created.textContent = new Date(link.created_at).toLocaleDateString("ru-RU");
   const actions = row.insertCell();
   actions.append(action("qr", "Показать QR-код", () => showShare(link)));
+  const preview = el("a", "icon studio-preview-link"); preview.append(icon("search")); preview.setAttribute("aria-label","Предпросмотр адреса"); preview.title="Предпросмотр адреса";
+  preview.href = "/preview/" + encodeURIComponent(link.slug) + "/page"; preview.target = "_blank"; preview.rel = "noopener noreferrer";
+  actions.append(preview);
   if (overview.can_edit) actions.append(action("edit", "Изменить ссылку", () => edit(link)));
   return row;
 }
@@ -286,6 +302,7 @@ function codeCard(link) {
 }
 
 async function loadList() {
+  if (page === "studio") return;
   listRequest?.abort();
   listRequest = new AbortController();
   const home = page === "home";
@@ -327,8 +344,40 @@ async function loadList() {
   $("#collection").removeAttribute("aria-busy");
 }
 
+function studioContext() {
+  return {api,el,notify,overview,download(filename,text,mime="application/json") {
+    const blob = new Blob([text],{type:mime});
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href=url; a.download=filename;
+    document.body.append(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),2000);
+  }};
+}
+
 function navigate(target) {
+  const wasStudio = page === "studio";
   page = target;
+  if (target === "studio") {
+    listRequest?.abort();
+    clearTimeout(searchTimer);
+    $("#overview").hidden = $("#collection").hidden = $("#create").hidden = true;
+    $("#studio-shell").hidden = false;
+    $("#notice").textContent = "";
+    for(const button of document.querySelectorAll("nav button")) {
+      if(button.dataset.page === "studio") button.setAttribute("aria-current","page");
+      else button.removeAttribute("aria-current");
+    }
+    $("#page-title").textContent="Link Studio";
+    LinkStudio.show($("#studio-shell"),studioContext());
+    window.scrollTo(0,0);
+    return;
+  }
+  if (wasStudio) {
+    LinkStudio.close();
+    $("#studio-shell").hidden=true;
+    $("#collection").hidden=false;
+    $("#create").hidden=!overview.can_edit;
+    loadOverview().catch(error=>notify(error.message));
+  }
   offset = 0;
   clearTimeout(searchTimer);
   $("#search-links").value = $("#status").value = "";
@@ -351,7 +400,8 @@ async function refresh() {
   $("#reload").disabled = $("#days").disabled = true;
   try {
     await loadOverview();
-    await loadList();
+    if(page === "studio") LinkStudio.show($("#studio-shell"),studioContext());
+    else await loadList();
   } catch (error) {
     $("#days").value = String(overview.stats?.clicks_by_day.length || 7);
     $("#notice").textContent = error.message;

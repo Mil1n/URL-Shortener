@@ -1,0 +1,13 @@
+.lsa-root,.lsa-card,.lsa-list,.lsa-row,.lsa-review{display:grid;gap:12px;min-width:0}
+.lsa-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.lsa-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:14px}
+.lsa-card{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:16px}
+.lsa-row{gap:5px;border-bottom:1px solid var(--line);padding:8px 0;overflow-wrap:anywhere}
+.lsa-row:last-child{border-bottom:0}
+.lsa-note{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.lsa-badge{color:var(--orange);background:var(--orange-bg);padding:4px 8px;border-radius:20px;justify-self:start}
+.lsa-url{margin:0;border:1px solid var(--line);border-radius:9px;padding:10px;background:var(--bg);color:var(--text);font:13px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all;max-height:14rem;overflow:auto}
+.lsa-warning{color:var(--orange);background:var(--orange-bg);padding:10px;border-radius:10px}
+.lsa-check{display:flex;align-items:flex-start;gap:10px}
+.lsa-check input{width:20px;height:20px;flex:none;margin:0}
+@media(max-width:720px){.lsa-grid{grid-template-columns:minmax(0,1fr)}.lsa-card{padding:10px}}

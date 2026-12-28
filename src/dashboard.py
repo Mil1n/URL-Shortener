@@ -10,6 +10,18 @@ ASSETS = {
     "/assets/dashboard.css": ("dashboard.css", "text/css"),
     "/assets/dashboard.js": ("dashboard.js", "text/javascript"),
     "/assets/mark.svg": ("mark.svg", "image/svg+xml"),
+    "/assets/studio.css": ("studio.css", "text/css"),
+    "/assets/studio.js": ("studio.js", "text/javascript"),
+    "/assets/studio-organize.css": ("studio-organize.css", "text/css"),
+    "/assets/studio-organize.js": ("studio-organize.js", "text/javascript"),
+    "/assets/studio-qr.css": ("studio-qr.css", "text/css"),
+    "/assets/studio-qr.js": ("studio-qr.js", "text/javascript"),
+    "/assets/studio-analytics.css": ("studio-analytics.css", "text/css"),
+    "/assets/studio-analytics.js": ("studio-analytics.js", "text/javascript"),
+    "/assets/studio-audit.css": ("studio-audit.css", "text/css"),
+    "/assets/studio-audit.js": ("studio-audit.js", "text/javascript"),
+    "/assets/studio-security.css": ("studio-security.css", "text/css"),
+    "/assets/studio-security.js": ("studio-security.js", "text/javascript"),
 }
 
 
@@ -23,7 +35,7 @@ def serve_asset(path, start_response):
         ("Cache-Control", "no-cache"),
         ("Referrer-Policy", "no-referrer"),
         ("Content-Security-Policy", "default-src 'self'; base-uri 'none'; form-action 'none'; "
-                                    "object-src 'none'; frame-ancestors 'none'"),
+                                    "object-src 'none'; frame-ancestors 'none'; img-src 'self' blob:"),
     ])
     return [body]
 
