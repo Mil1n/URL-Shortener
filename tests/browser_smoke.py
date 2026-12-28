@@ -131,10 +131,11 @@ class BrowserSmokeTest(unittest.TestCase):
                     keyrow=panel.locator(".ls-sec-key").filter(has_text="Test report key")
                     keyrow.get_by_role("button",name="Отозвать",exact=True).click()
                     keyrow.get_by_role("button",name=f"Подтверждаю отзыв #{issued['id']}").click()
-                    expect(keyrow).to_contain_text("Отозван")
+                    expect(keyrow.locator(".ls-sec-key-head")).to_contain_text("Отозван")
                     self.assertEqual(context.request.get(origin+"/api/overview",headers={"X-API-Key":issued["api_key"]}).status,401)
                     card=panel.locator(".ls-sec-card").filter(has_text="Приватность статистики")
                     card.locator("select").select_option("30")
+                    expect(card.locator("select")).to_have_value("30")
                     card.get_by_role("button",name="Предварительная оценка").click()
                     expect(card).to_contain_text("Записей в этой порции: 1")
                     with closing(server.db()) as conn:
