@@ -486,3 +486,24 @@ $("#link-form").onsubmit = async event => {
     $("#editor .primary").disabled = false;
   }
 };
+
+function fillPage(page=null) {
+  $('#page-slug').value=page?.slug||'';$('#page-card-title').value=page?.title||'';$('#page-desc').value=page?.description||'';
+  $('#page-links').value=(page?.links||[]).map(l=>l.label+' | '+l.url).join('\n');$('#page-public').checked=!!page?.published;
+}
+async function loadPages(){
+  const data=await api('pages');const list=$('#page-list');list.replaceChildren();
+  for(const page of data.pages){
+    const row=el('div','row');row.append(el('strong','',page.title+' · '+(page.published?'Публичная':'Черновик')));
+    const edit=el('button','','Изменить');edit.type='button';edit.onclick=()=>fillPage(page);row.append(edit);
+    if(page.published){for(const [name,path] of [['Открыть','/p/'],['QR SVG','/p/']]){const a=el('a','button',name);a.href=path+encodeURIComponent(page.slug)+(name==='QR SVG'?'/qr':'');a.target='_blank';a.rel='noopener noreferrer';row.append(a);}}
+    list.append(row);
+  }
+}
+$('#personal-pages').onclick=async()=>{try{fillPage();await loadPages();$('#page-editor').showModal();}catch(e){notify(e.message);}};
+$('#page-new').onclick=()=>fillPage();
+$('#page-form').onsubmit=async e=>{e.preventDefault();const links=$('#page-links').value.split(/\r?\n/).filter(s=>s.trim()).map(s=>{const i=s.indexOf('|');return {label:i<0?'':s.slice(0,i).trim(),url:i<0?'':s.slice(i+1).trim()};});
+  const published=$('#page-public').checked;if(published&&!confirm('Опубликовать только введённые данные? Страница станет доступна любому по адресу.'))return;
+  try{const saved=await api('pages','POST',{slug:$('#page-slug').value,title:$('#page-card-title').value,description:$('#page-desc').value,links,published});fillPage(saved);await loadPages();$('#page-error').textContent='Сохранено.';}
+  catch(e){$('#page-error').textContent=e.message;}
+};

@@ -29,6 +29,7 @@ from http import HTTPStatus
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
 
 from src import dashboard as ui
+from src.pages import validate_page, page_payload, public_html
 from src.analytics import classify_user_agent, country_from_environ, is_bot
 from src.ratelimit import InMemoryRateLimiter
 from src.share import share_svg
@@ -108,6 +109,11 @@ def init_db() -> None:
             safety_status TEXT NOT NULL DEFAULT 'unchecked'
         );
 
+        CREATE TABLE IF NOT EXISTS personal_pages (
+            slug TEXT PRIMARY KEY, workspace_id TEXT NOT NULL REFERENCES workspaces(id),
+            title TEXT NOT NULL, description TEXT NOT NULL, links_json TEXT NOT NULL,
+            published INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS link_destinations (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             link_id INTEGER NOT NULL,
@@ -498,6 +504,50 @@ def app(environ, start_response):
 
     init_db()
     query = parse_qs(environ.get("QUERY_STRING", ""))
+
+    if path == "/api/pages" and method in {"GET", "POST"}:
+        scope = "links:read" if method == "GET" else "links:write"
+        context = require_api_key(environ, scope)
+        if not context:
+            return json_response(start_response, auth_error(environ, scope), {"error": "invalid_api_key"})
+        with closing(db()) as conn:
+            if method == "GET":
+                rows = conn.execute("SELECT * FROM personal_pages WHERE workspace_id=? ORDER BY created_at DESC LIMIT 100",(context["workspace_id"],)).fetchall()
+                return json_response(start_response, HTTPStatus.OK, {"pages":[page_payload(row) for row in rows]})
+            try:
+                slug,title,description,links,published = validate_page(parse_json_body(environ))
+                existing = conn.execute("SELECT workspace_id FROM personal_pages WHERE slug=?",(slug,)).fetchone()
+                if existing and existing["workspace_id"] != context["workspace_id"]:
+                    return json_response(start_response, HTTPStatus.CONFLICT, {"error":"slug_taken"})
+                if not existing and conn.execute("SELECT count(*) n FROM personal_pages WHERE workspace_id=?",(context["workspace_id"],)).fetchone()["n"] >= 100:
+                    return json_response(start_response, HTTPStatus.CONFLICT, {"error":"page_limit"})
+                if existing:
+                    conn.execute("UPDATE personal_pages SET title=?,description=?,links_json=?,published=? WHERE slug=? AND workspace_id=?",(title,description,links,published,slug,context["workspace_id"]))
+                else:
+                    conn.execute("INSERT INTO personal_pages VALUES(?,?,?,?,?,?,?)",(slug,context["workspace_id"],title,description,links,published,now_iso()))
+                conn.commit()
+                saved=conn.execute("SELECT * FROM personal_pages WHERE slug=?",(slug,)).fetchone()
+                return json_response(start_response,HTTPStatus.OK if existing else HTTPStatus.CREATED,page_payload(saved))
+            except (ValueError,TypeError):
+                return json_response(start_response,HTTPStatus.BAD_REQUEST,{"error":"invalid_page"})
+
+    if method == "GET" and path.startswith("/p/"):
+        parts=path.strip("/").split("/")
+        if len(parts) not in (2,3) or (len(parts)==3 and parts[2]!="qr"):
+            return text_response(start_response,HTTPStatus.NOT_FOUND,"Not found")
+        with closing(db()) as conn:
+            row=conn.execute("SELECT * FROM personal_pages WHERE slug=? AND published=1",(parts[1],)).fetchone()
+        if not row:
+            return text_response(start_response,HTTPStatus.NOT_FOUND,"Not found")
+        if len(parts)==3:
+            try: content=share_svg(public_short_url(environ,"p/"+parts[1])).encode("utf-8")
+            except ValueError: return text_response(start_response,HTTPStatus.BAD_REQUEST,"QR too long")
+            content_type="image/svg+xml"
+        else:
+            content=public_html(row).encode("utf-8")
+            content_type="text/html; charset=utf-8"
+        start_response("200 OK",[("Content-Type",content_type),("Content-Length",str(len(content))),("Cache-Control","no-store"),("Referrer-Policy","no-referrer"),("X-Content-Type-Options","nosniff"),("X-Robots-Tag","noindex, nofollow"),("Content-Security-Policy","default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'")])
+        return [content]
 
     if method == "GET" and path == "/health":
         return json_response(start_response, HTTPStatus.OK, {"status": "ok"})

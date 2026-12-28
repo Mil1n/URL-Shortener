@@ -335,5 +335,22 @@ class ServerTest(unittest.TestCase):
             result = self.request("POST", "/api/links", {"destination_url": url}, self.api_headers())
             self.assertTrue(result["status"].startswith("400"), result)
 
+    def test_personal_pages_draft_publish_and_hide(self):
+        payload={"slug":"demo-card","title":"<Sample>","description":"Personal demo","links":[{"label":"Example","url":"https://example.com/"}],"published":False}
+        auth=self.api_headers()
+        self.assertTrue(self.request("POST","/api/pages",payload,auth)["status"].startswith("201"))
+        self.assertTrue(self.request("GET","/p/demo-card")["status"].startswith("404"))
+        self.assertTrue(self.request("GET","/api/pages")["status"].startswith("401"))
+        payload["published"]=True
+        self.assertTrue(self.request("POST","/api/pages",payload,auth)["status"].startswith("200"))
+        page=self.request("GET","/p/demo-card");self.assertTrue(page["status"].startswith("200"))
+        self.assertIn(b"&lt;Sample&gt;",page["body"]);self.assertNotIn(b"<Sample>",page["body"])
+        self.assertEqual(page["headers"]["X-Robots-Tag"],"noindex, nofollow")
+        self.assertTrue(self.request("GET","/p/demo-card/qr")["status"].startswith("200"))
+        payload["published"]=False;self.request("POST","/api/pages",payload,auth)
+        self.assertTrue(self.request("GET","/p/demo-card/qr")["status"].startswith("404"))
+        payload["links"][0]["url"]="javascript:alert(1)"
+        self.assertTrue(self.request("POST","/api/pages",payload,auth)["status"].startswith("400"))
+
 if __name__ == "__main__":
     unittest.main()

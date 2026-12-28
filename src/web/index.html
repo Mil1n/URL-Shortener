@@ -97,7 +97,7 @@
         <button data-page="codes"><svg><use href="#qr"/></svg>QR-коды</button>
       </nav>
       <div class="preferences">
-        <button id="theme"><svg><use href="#moon"/></svg><span>Тёмная тема</span></button>
+        <button id="personal-pages"><svg><use href="#qr"/></svg><span>Мои визитки</span></button><button id="theme"><svg><use href="#moon"/></svg><span>Тёмная тема</span></button>
         <button id="exit" aria-label="Выйти"><svg><use href="#logout"/></svg><span>Выйти</span></button>
       </div>
       <div class="workspace">
@@ -195,6 +195,19 @@
       <a class="button" download><svg><use href="#down"/></svg>Скачать SVG</a>
     </div>
     <p class="error" role="alert"></p>
+  </dialog>
+  <dialog id="page-editor" aria-labelledby="pages-title">
+    <button class="close icon" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
+    <h2 id="pages-title">Страницы и QR-визитки</h2><p>Черновики видны только вашей рабочей области. Для публичной страницы явно включите публикацию.</p>
+    <div id="page-list"></div>
+    <form id="page-form">
+      <label>Адрес (slug)<input id="page-slug" required pattern="[A-Za-z0-9_-]{3,64}" maxlength="64"></label>
+      <label>Заголовок<input id="page-card-title" maxlength="100" required></label>
+      <label>Описание<textarea id="page-desc" maxlength="500"></textarea></label>
+      <label>Ссылки, по одной на строку (название | https://адрес)<textarea id="page-links" rows="4" required></textarea></label>
+      <label><input id="page-public" type="checkbox"> Публичная страница (доступна любому по ссылке)</label>
+      <button class="primary" type="submit">Сохранить</button><button id="page-new" type="button">Новый черновик</button>
+    </form><p id="page-error" role="status"></p>
   </dialog>
   <dialog id="detail" aria-labelledby="detail-title">
     <button class="close icon" aria-label="Закрыть"><svg><use href="#close"/></svg></button>
